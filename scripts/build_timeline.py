@@ -201,13 +201,20 @@ def current_attribute(key, page):
 
 def page_html(album, page, content, *, copy, scripts=""):
     current = copy[page]
+    heading = escape(current["title"])
+    title = f'{current["title"]} · {album}' if album else current["title"]
+    if page == "memories" and album:
+        possessive = album + "’s"
+        heading = f'{escape(possessive)} <em>Story</em>'
+        title = f"{possessive} Story"
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
         f'<span class="nav-mark" aria-hidden="true"></span><span>{escape(copy[key]["title"])}</span></a>'
         for key, url in PAGES
     )
     return format_template(ROOT / "scripts" / "site.html", {
-        "title": escape(current["title"]), "subtitle": escape(current["subtitle"]), "album": escape(album),
+        "title": escape(title), "heading": heading, "subtitle": escape(current["subtitle"]),
+        "album": escape(album or copy["memories"]["title"]),
         "nav": nav, "page": page, "content": content, "scripts": scripts,
     })
 
@@ -310,7 +317,7 @@ def build():
     albums = {entry["album"] for entry in entries}
     if len(albums) > 1:
         raise ValueError("Expected files from one iCloud album")
-    album = next(iter(albums), "Our Memories")
+    album = next(iter(albums), None)
     entries.sort(key=lambda item: (item["date"] or "", item["asset_id"]), reverse=True)
     with tempfile.TemporaryDirectory(dir=TMP) as directory:
         work = Path(directory)
@@ -324,7 +331,11 @@ def build():
         }
         for name, output in pages.items():
             (stage / name).write_text(output, encoding="utf-8")
-        for name in ("live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt", "data/favicon.png"):
+        for name in (
+            "live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson",
+            "data/d3-LICENSE.txt", "data/favicon.png", "data/instrument-serif-regular.woff2",
+            "data/instrument-serif-italic.woff2", "data/instrument-serif-OFL.txt",
+        ):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
         # Give the configured deployment group access to generated web assets only.

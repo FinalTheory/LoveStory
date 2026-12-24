@@ -54,6 +54,10 @@ blockquote{margin:.7rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:400
 .page{width:min(100% - clamp(2rem,7vw,7rem),72rem)}
 .page-header{padding-top:clamp(2.5rem,6vw,5.75rem)}
 h1{font-size:clamp(3rem,7vw,6.4rem)}
+@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url("/instrument-serif-regular.woff2") format("woff2")}
+@font-face{font-family:"Instrument Serif";font-style:italic;font-weight:400;font-display:swap;src:url("/instrument-serif-italic.woff2") format("woff2")}
+.page--memories h1{font-family:"Instrument Serif",var(--serif);font-size:clamp(3.25rem,8.25vw,7.75rem);line-height:.99;letter-spacing:-.028em;text-wrap:balance}
+.page--memories h1 em{color:var(--rose);white-space:nowrap}
 .entry{scroll-margin-top:2rem}
 .entry:target .photo{outline:1px solid var(--rose);outline-offset:4px}
 a:focus-visible,button:focus-visible,canvas:focus-visible{outline:2px solid var(--silver);outline-offset:3px}
