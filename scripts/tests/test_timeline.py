@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_timeline import load_page_copy, page_html, render_entry, render_reactions
+from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions
 from sync_timeline import interactions, projected, resolve_authors
 
 
@@ -57,6 +57,14 @@ class TimelineTest(unittest.TestCase):
         self.assertIn("&lt;她的留言&gt;", html)
         self.assertNotIn("照片旁的话", html)
         self.assertRegex(html, r'<button [^>]*class="live-trigger"[^>]*>LIVE</button>')
+
+    def test_own_comment_omits_the_display_timestamp(self):
+        comment = {"author": "Example", "text": "A memory", "date": "2025-04-08T19:30:00+00:00"}
+        own = render_comment({**comment, "author_style": "self"})
+        partner = render_comment({**comment, "author_style": "partner"})
+        self.assertIn("A memory", own)
+        self.assertNotIn("<time", own)
+        self.assertIn('<time datetime="2025-04-08T19:30:00+00:00">04.08</time>', partner)
 
     def test_partner_reaction_uses_partner_sticker(self):
         reaction = record("CPLReact", "partner-private-id", "👍")

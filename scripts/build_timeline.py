@@ -88,8 +88,8 @@ def author_style(interaction):
 
 
 def render_comment(comment):
-    when = local_date(comment["date"])
     style = author_style(comment)
+    when = local_date(comment["date"]) if style != "self" else None
     author = comment["author"]
     mark = "".join(part[0] for part in author.split()[:2]) or "·"
     date = f'<time datetime="{escape(comment["date"])}">{when:%m.%d}</time>' if when else ""
