@@ -199,10 +199,18 @@ def current_attribute(key, page):
     return ' aria-current="page"' if key == page else ""
 
 
+def brand_word(word):
+    letters = "".join(f"<span>{escape(letter)}</span>" for letter in word)
+    return f'<span class="brand-word">{letters}</span>'
+
+
 def page_html(album, page, content, *, copy, scripts=""):
     current = copy[page]
     title = f'{current["title"]} · {album}' if album else current["title"]
-    brand = f'{escape(album)}’s <em>Story</em>' if album else escape(copy["memories"]["title"])
+    brand = escape(copy["memories"]["title"])
+    if album:
+        name = " ".join(brand_word(word) for word in (album + "’s").split())
+        brand = f'{name} <em>{brand_word("Story")}</em>'
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
         f'<span class="nav-mark" aria-hidden="true"></span><span>{escape(copy[key]["title"])}</span></a>'
@@ -329,7 +337,8 @@ def build():
             (stage / name).write_text(output, encoding="utf-8")
         for name in (
             "live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson",
-            "data/d3-LICENSE.txt", "data/favicon.png",
+            "data/d3-LICENSE.txt", "data/favicon.png", "data/instrument-serif-regular.woff2",
+            "data/instrument-serif-italic.woff2", "data/instrument-serif-OFL.txt",
         ):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
