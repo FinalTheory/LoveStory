@@ -1,0 +1,11 @@
+/images/
+/session/
+/html/
+/tmp/
+__pycache__/
+/state/
+/.lovestory.json
+/content/our-list.md
+/.venv/
+.DS_Store
+*.py[cod]

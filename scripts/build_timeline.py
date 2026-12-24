@@ -1,0 +1,300 @@
+"""Generate the responsive static timeline from cached iCloud sidecars."""
+import argparse
+import datetime as dt
+import fcntl
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import uuid
+import subprocess
+import tempfile
+from zoneinfo import ZoneInfo
+
+from markdown_it import MarkdownIt
+from PIL import Image, ImageOps
+from gps import photo_coordinates
+
+ROOT = Path(__file__).resolve().parents[1]
+IMAGES = ROOT / "images"
+TMP = ROOT / "tmp"
+SITE = ROOT / "html"
+TZ = ZoneInfo("America/Vancouver")
+
+
+def escape(value):
+    return html.escape(str(value), quote=True)
+
+
+def local_date(iso):
+    return dt.datetime.fromisoformat(iso).astimezone(TZ) if iso else None
+
+
+def cache_path(entry, name):
+    path = Path(name)
+    if path.name != name or path.stem != entry["asset_id"]:
+        raise ValueError(f"Invalid media path for {entry['asset_id']}")
+    return IMAGES / path
+
+
+def web_media(entry, stage):
+    source = cache_path(entry, entry["media"])
+    key = hashlib.sha256(entry["asset_id"].encode()).hexdigest()
+    content = hashlib.sha256(json.dumps(entry["media_signatures"], sort_keys=True).encode()).hexdigest()[:16]
+    stem = "media-" + key + "-" + content
+    poster = stem + ".jpg"
+    is_video = entry["kind"] == "video"
+    mp4 = stem + ".mp4" if entry["motion"] or is_video else None
+    mov = stem + ".mov" if entry["motion"] else None
+
+    def reuse(name):
+        current = SITE / name
+        if current.is_file():
+            os.link(current, stage / name)
+            return True
+        return False
+
+    if not reuse(poster):
+        frame = source
+        if source.suffix in {".heic", ".heif"}:
+            # FFmpeg's tiled HEIF decoder supplies its own filter graph.
+            frame = stage / "heif-frame.jpg"
+            ffmpeg("-i", source, "-frames:v", 1, "-q:v", 2, frame)
+        ffmpeg("-i", frame, "-frames:v", 1, "-vf", "scale='min(1400,iw)':-2", "-q:v", 3, stage / poster)
+        if frame != source:
+            frame.unlink()
+
+    original = cache_path(entry, entry["motion"]) if mov else source
+    if mov and not reuse(mov):
+        shutil.copyfile(original, stage / mov)
+    if mp4 and not reuse(mp4):
+        ffmpeg("-i", original, "-vf", "scale='trunc(min(1080,iw)/2)*2':-2", "-c:v", "libx264", "-pix_fmt",
+               "yuv420p", "-crf", 20, "-c:a", "aac", "-movflags", "+faststart", stage / mp4)
+    return poster, mp4, mov
+
+
+def ffmpeg(*args):
+    from imageio_ffmpeg import get_ffmpeg_exe
+    subprocess.run([get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], check=True)
+
+
+def author_style(interaction):
+    style = interaction.get("author_style")
+    return style if style in {"self", "partner"} else "unknown"
+
+
+def render_comment(comment):
+    when = local_date(comment["date"])
+    style = author_style(comment)
+    author = comment["author"]
+    mark = "".join(part[0] for part in author.split()[:2]) or "·"
+    date = f'<time datetime="{escape(comment["date"])}">{when:%m.%d}</time>' if when else ""
+    return (
+        f'<figure class="comment comment--{style}">'
+        f'<figcaption><span class="monogram" aria-hidden="true">{escape(mark)}</span>'
+        f'<span class="author">{escape(author)}</span>{date}</figcaption>'
+        f'<blockquote>{escape(comment["text"])}</blockquote></figure>'
+    )
+
+
+def render_reactions(reactions):
+    if not reactions:
+        return ""
+    badges = []
+    for reaction in reactions:
+        author = escape(reaction["author"])
+        emoji = escape(reaction.get("emoji_encoded") or "♥")
+        badges.append(f'<li class="reaction reaction--{author_style(reaction)}"><span>{emoji}</span> <span>{author}</span></li>')
+    return '<ul class="reactions" aria-label="媒体表情回应">' + "".join(badges) + '</ul>'
+
+
+def render_entry(entry, stage):
+    date = local_date(entry["date"])
+    poster, mp4, mov = web_media(entry, stage)
+    visual = f'<img class="still" src="{poster}" alt="来自共享相册的照片" loading="lazy">'
+    if mov:
+        visual = (
+            f'<div class="live-frame" data-photo="{poster}" data-video="{mp4}" data-motion="{mov}">'
+            f'{visual}<div class="live-canvas" hidden aria-hidden="true"></div>'
+            '<button type="button" class="live-trigger" aria-label="Play Live Photo">LIVE</button>'
+            f'<video class="fallback" controls muted playsinline preload="none" poster="{poster}" hidden>'
+            f'<source src="{mp4}" type="video/mp4"></video>'
+            f'<noscript><a class="nojs" href="{mp4}">LIVE</a></noscript></div>'
+        )
+    elif mp4:
+        visual = (f'<video class="still" controls muted playsinline preload="none" poster="{poster}">'
+                  f'<source src="{mp4}" type="video/mp4"></video>')
+    return (
+        f'<article class="entry" id="memory-{escape(entry["asset_id"])}">'
+        f'<time datetime="{escape(entry["date"] or "")}" class="date">'
+        f'<span>{date:%Y / %m}</span><strong>{date:%d}</strong></time>' if date else
+        f'<article class="entry" id="memory-{escape(entry["asset_id"])}"><span class="date">日期未记录</span>'
+    ) + (
+        f'<figure class="photo">{visual}</figure>'
+        '<section class="notes" aria-label="媒体互动">'
+        f'{"".join(render_comment(comment) for comment in entry["comments"])}'
+        f'{render_reactions(entry["reactions"])}</section></article>'
+    )
+
+
+def read_sidecars():
+    for path in IMAGES.glob("*.json"):
+        try:
+            uuid.UUID(path.stem)
+        except ValueError:
+            continue
+        entry = json.loads(path.read_bytes())
+        if entry["schema"] != 2 or entry["asset_id"] != path.stem:
+            raise ValueError(f"Unexpected media sidecar: {path.name}")
+        if entry["source_status"] == "active":
+            for kind in ("comments", "reactions"):
+                entry[kind] = [item for item in entry[kind] if item.get("scope") == "asset"]
+            if entry["comments"] or entry["reactions"]:
+                yield entry
+
+
+def publish(stage, backup):
+    if SITE.exists():
+        SITE.replace(backup)
+    try:
+        stage.replace(SITE)
+    except OSError:
+        if backup.exists():
+            backup.replace(SITE)
+        raise
+
+
+PAGES = (
+    ("memories", "/", "Our Memories", "那些没有散场的日常。"),
+    ("world", "/our-world.html", "Our World", "看看这些日子，把我们带去了哪里。"),
+    ("list", "/our-list.html", "Our List", "想一起做的事，慢慢来。"),
+)
+
+
+def format_template(path, replacements):
+    template = path.read_text(encoding="utf-8")
+    return re.sub(r"\{\{(\w+)\}\}", lambda match: replacements[match[1]], template)
+
+
+def current_attribute(key, page):
+    return ' aria-current="page"' if key == page else ""
+
+
+def page_html(album, page, content, scripts=""):
+    current = next(item for item in PAGES if item[0] == page)
+    nav = "".join(
+        f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
+        f'<span class="nav-mark" aria-hidden="true"></span><span>{label}</span></a>'
+        for key, url, label, _ in PAGES
+    )
+    return format_template(ROOT / "scripts" / "site.html", {
+        "title": current[2], "subtitle": current[3], "album": escape(album),
+        "nav": nav, "page": page, "content": content, "scripts": scripts,
+    })
+
+
+def markdown_list():
+    parser = MarkdownIt("commonmark", {"html": False})
+    content = ROOT / "content" / "our-list.md"
+    if not content.is_file():
+        content = content.with_name("our-list.example.md")
+    source = content.read_text(encoding="utf-8")
+    environment = {}
+    tokens = parser.parse(source, environment)
+    sections = [("list-intro", [])]
+    for token in tokens:
+        if token.type == "heading_open" and token.tag == "h2" and token.level == 0:
+            sections.append(("list-section", []))
+        sections[-1][1].append(token)
+    return '<div class="list-page">' + "".join(
+        f'<div class="{style}">{parser.renderer.render(group, parser.options, environment)}</div>'
+        for style, group in sections if group
+    ) + '</div>'
+
+
+def world_page(entries, stage):
+    markers = []
+    for entry in entries:
+        if entry["kind"] != "photo":
+            continue
+        point = photo_coordinates(cache_path(entry, entry["media"]))
+        if point is None:
+            continue
+        lat, lon = (round(value, 2) for value in point)
+        date = local_date(entry["date"])
+        label = date.strftime("%Y年%m月%d日") if date else "日期未记录"
+        key = hashlib.sha256((entry["asset_id"] + ":world-thumbnail").encode()).hexdigest()
+        version = hashlib.sha256(json.dumps(entry["media_signatures"], sort_keys=True).encode()).hexdigest()[:16]
+        thumbnail = f"media-{key}-{version}.jpg"
+        old_thumbnail = SITE / thumbnail
+        if old_thumbnail.is_file():
+            os.link(old_thumbnail, stage / thumbnail)
+        else:
+            with Image.open(cache_path(entry, entry["media"])) as original:
+                image = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGB"), (144, 144), Image.Resampling.LANCZOS)
+                image.save(stage / thumbnail, quality=79, optimize=True)
+        coordinate = f'{abs(lat):.2f}° {"N" if lat >= 0 else "S"} · {abs(lon):.2f}° {"E" if lon >= 0 else "W"}'
+        markers.append({
+            "id": entry["asset_id"], "lat": lat, "lon": lon, "label": label, "coordinate": coordinate,
+            "href": "/#memory-" + entry["asset_id"], "thumbnail": "/" + thumbnail,
+        })
+    (stage / "world-data.json").write_text(json.dumps(markers, separators=(",", ":")), encoding="utf-8")
+    return format_template(ROOT / "scripts" / "world.html", {
+        "summary": f'{len(markers)} 张照片留下了拍摄地点。' if markers else "入选的照片暂时没有留下 GPS 坐标。",
+    }), len(markers)
+
+
+def build():
+    entries = list(read_sidecars())
+    albums = {entry["album"] for entry in entries}
+    if len(albums) > 1:
+        raise ValueError("Expected files from one iCloud album")
+    album = next(iter(albums), "Our Memories")
+    entries.sort(key=lambda item: (item["date"] or "", item["asset_id"]), reverse=True)
+    with tempfile.TemporaryDirectory(dir=TMP) as directory:
+        work = Path(directory)
+        stage = work / "site"
+        stage.mkdir(mode=0o700)
+        timeline = "".join(render_entry(entry, stage) for entry in entries)
+        if not timeline:
+            timeline = '<p class="empty">第一条有留言或表情的回忆，会出现在这里。</p>'
+        memory_scripts = (
+            '<script defer src="https://cdn.apple-livephotoskit.com/lpk/1/livephotoskit.js" referrerpolicy="no-referrer"></script>'
+            '<script defer src="/live.js"></script>'
+        )
+        world, count = world_page(entries, stage)
+        pages = {
+            "index.html": page_html(album, "memories", '<section class="timeline" aria-label="共同记忆时间线">' + timeline + '</section>', memory_scripts),
+            "our-list.html": page_html(album, "list", markdown_list()),
+            "our-world.html": page_html(album, "world", world, '<script defer src="/d3.min.js"></script><script defer src="/globe.js"></script>'),
+        }
+        for name, output in pages.items():
+            (stage / name).write_text(output, encoding="utf-8")
+        for name in ("live.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt"):
+            source = ROOT / "scripts" / name
+            shutil.copyfile(source, stage / source.name)
+        # Give the configured deployment group access to generated web assets only.
+        if TMP.stat().st_mode & stat.S_ISGID:
+            for asset in stage.iterdir():
+                asset.chmod(0o640)
+            stage.chmod(0o2750)
+        publish(stage, work / "previous-site")
+    print(f"Built three static pages with {len(entries)} memories and {count} GPS markers.")
+
+
+def main():
+    os.umask(0o077)
+    TMP.mkdir(exist_ok=True, mode=0o700)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    with (TMP / "archive.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        build()
+
+
+if __name__ == "__main__":
+    main()

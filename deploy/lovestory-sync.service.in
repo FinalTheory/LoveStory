@@ -1,0 +1,19 @@
+[Unit]
+Description=LoveStory iCloud sync and static site publishing
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PYTHON@ -B scripts/icloudpd_story.py sync --daemon
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=90s
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+<section class="world-grid" aria-label="照片地球">
+<figure class="globe-panel">
+<canvas id="globe" tabindex="0" aria-label="可旋转的照片地球。拖动或用方向键旋转，双指、滚轮或加减键缩放。"></canvas>
+<div class="globe-controls" aria-label="地球控制">
+<button type="button" data-globe="left" aria-label="向左旋转">←</button>
+<button type="button" data-globe="right" aria-label="向右旋转">→</button>
+<button type="button" data-globe="in" aria-label="放大">+</button>
+<button type="button" data-globe="out" aria-label="缩小">−</button>
+<button type="button" data-globe="reset">重置</button>
+</div>
+<figcaption>拖动旋转 · 双指或滚轮缩放 · 点击标记查看回忆</figcaption>
+</figure>
+<aside class="world-notes">
+<h2>照片里的地点</h2>
+<p id="world-summary">{{summary}}</p>
+<p id="world-group-size" aria-live="polite"></p>
+<div id="world-locations"></div>
+<button type="button" class="place-button world-next" id="world-next" hidden>下一组照片</button>
+<a class="back-memory" id="world-memory" href="/" hidden>查看这条回忆 <span aria-hidden="true">↗</span></a>
+</aside>
+</section>
