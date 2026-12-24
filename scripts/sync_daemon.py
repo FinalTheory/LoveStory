@@ -10,7 +10,7 @@ from sync_timeline import IMAGES, ROOT, STATE_DIR, TMP, save, sync
 
 INTERVAL_SECONDS = 30
 PUBLISHED = STATE_DIR / "published-input.sha256"
-REQUIRED_PAGES = ("index.html", "our-list.html", "our-world.html", "world-data.json")
+REQUIRED_PAGES = ("index.html", "our-list.html", "our-world.html", "world-data.json", "memory-pages.json", "timeline.js")
 
 
 def input_digest():

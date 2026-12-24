@@ -1,6 +1,6 @@
 "use strict";
 
-for (const frame of document.querySelectorAll(".live-frame")) {
+function initLivePhoto(frame) {
     const button = frame.querySelector(".live-trigger");
     const overlay = frame.querySelector(".live-canvas");
     const fallback = frame.querySelector(".fallback");
@@ -90,3 +90,10 @@ for (const frame of document.querySelectorAll(".live-frame")) {
         }
     });
 }
+
+function initLivePhotos(root) {
+    root.querySelectorAll(".live-frame").forEach(initLivePhoto);
+}
+
+initLivePhotos(document);
+document.addEventListener("timeline:append", (event) => initLivePhotos(event.detail));

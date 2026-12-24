@@ -24,6 +24,7 @@ IMAGES = ROOT / "images"
 TMP = ROOT / "tmp"
 SITE = ROOT / "html"
 TZ = ZoneInfo("America/Vancouver")
+MEMORIES_PER_PAGE = 8
 
 
 def escape(value):
@@ -74,7 +75,8 @@ def web_media(entry, stage):
     if mp4 and not reuse(mp4):
         ffmpeg("-i", original, "-vf", "scale='trunc(min(1080,iw)/2)*2':-2", "-c:v", "libx264", "-pix_fmt",
                "yuv420p", "-crf", 20, "-c:a", "aac", "-movflags", "+faststart", stage / mp4)
-    return poster, mp4, mov
+    with Image.open(stage / poster) as image:
+        return poster, mp4, mov, image.size
 
 
 def ffmpeg(*args):
@@ -115,8 +117,9 @@ def render_reactions(reactions):
 def render_media(entry, stage):
     if not entry["media"]:
         return '<div class="media-unavailable">暂缺清晰预览</div>'
-    poster, mp4, mov = web_media(entry, stage)
-    visual = f'<img class="still" src="{poster}" alt="来自共享相册的照片" loading="lazy">'
+    poster, mp4, mov, (width, height) = web_media(entry, stage)
+    dimensions = f'width="{width}" height="{height}"'
+    visual = f'<img class="still" src="{poster}" alt="来自共享相册的照片" {dimensions} loading="lazy">'
     if mov:
         visual = (
             f'<div class="live-frame" data-photo="{poster}" data-video="{mp4}" data-motion="{mov}">'
@@ -127,7 +130,7 @@ def render_media(entry, stage):
             f'<noscript><a class="nojs" href="{mp4}">LIVE</a></noscript></div>'
         )
     elif mp4:
-        visual = (f'<video class="still" controls muted playsinline preload="none" poster="{poster}">'
+        visual = (f'<video class="still" controls muted playsinline preload="none" poster="{poster}" {dimensions}>'
                   f'<source src="{mp4}" type="video/mp4"></video>')
     return visual
 
@@ -230,7 +233,7 @@ def markdown_list():
 
 def world_page(entries, stage):
     markers = []
-    for entry in entries:
+    for offset, entry in enumerate(entries):
         if entry["kind"] != "photo" or not entry["media"]:
             continue
         point = photo_coordinates(cache_path(entry, entry["media"]))
@@ -252,12 +255,53 @@ def world_page(entries, stage):
         coordinate = f'{abs(lat):.2f}° {"N" if lat >= 0 else "S"} · {abs(lon):.2f}° {"E" if lon >= 0 else "W"}'
         markers.append({
             "id": entry["asset_id"], "lat": lat, "lon": lon, "label": label, "coordinate": coordinate,
-            "href": "/#memory-" + entry["asset_id"], "thumbnail": "/" + thumbnail,
+            "href": memory_page_path(offset // MEMORIES_PER_PAGE + 1) + "#memory-" + entry["asset_id"],
+            "thumbnail": "/" + thumbnail,
         })
     (stage / "world-data.json").write_text(json.dumps(markers, separators=(",", ":")), encoding="utf-8")
     return format_template(ROOT / "scripts" / "world.html", {
         "summary": f'{len(markers)} 张照片留下了拍摄地点。' if markers else "入选的照片暂时没有留下 GPS 坐标。",
     }), len(markers)
+
+
+def memory_page_path(number):
+    return "/" if number == 1 else f"/memories-{number}.html"
+
+
+def build_memory_pages(entries, stage, album, copy):
+    memory_scripts = (
+        '<script async src="https://cdn.apple-livephotoskit.com/lpk/1/livephotoskit.js" referrerpolicy="no-referrer"></script>'
+        '<script defer src="/live.js"></script>'
+        '<script defer src="/timeline.js"></script>'
+    )
+    revision = hashlib.sha256("\n".join(entry["asset_id"] for entry in entries).encode()).hexdigest()
+    page_locations = {}
+    for offset in range(0, max(len(entries), 1), MEMORIES_PER_PAGE):
+        number = offset // MEMORIES_PER_PAGE + 1
+        path = memory_page_path(number)
+        batch = entries[offset:offset + MEMORIES_PER_PAGE]
+        page_locations.update((f'memory-{entry["asset_id"]}', path) for entry in batch)
+        timeline = "".join(render_entry(entry, stage) for entry in batch)
+        if not timeline:
+            timeline = '<p class="empty">第一条有留言或表情的回忆，会出现在这里。</p>'
+        controls = []
+        if number > 1:
+            controls.append(f'<a href="{memory_page_path(number - 1)}" rel="prev">上一批回忆</a>')
+        if offset + MEMORIES_PER_PAGE < len(entries):
+            controls.append(f'<a href="{memory_page_path(number + 1)}" rel="next">加载更多回忆</a>')
+        navigation = (
+            '<nav class="timeline-pagination" aria-label="回忆分页">'
+            f'{"".join(controls)}<span class="timeline-status" role="status"></span></nav>'
+        )
+        content = (
+            f'<section class="timeline" aria-label="共同记忆时间线" data-revision="{revision}">'
+            f'{timeline}</section>{navigation}'
+        )
+        filename = path.lstrip("/") or "index.html"
+        (stage / filename).write_text(
+            page_html(album, "memories", content, copy=copy, scripts=memory_scripts), encoding="utf-8",
+        )
+    (stage / "memory-pages.json").write_text(json.dumps(page_locations, separators=(",", ":")), encoding="utf-8")
 
 
 def build():
@@ -272,22 +316,15 @@ def build():
         work = Path(directory)
         stage = work / "site"
         stage.mkdir(mode=0o700)
-        timeline = "".join(render_entry(entry, stage) for entry in entries)
-        if not timeline:
-            timeline = '<p class="empty">第一条有留言或表情的回忆，会出现在这里。</p>'
-        memory_scripts = (
-            '<script defer src="https://cdn.apple-livephotoskit.com/lpk/1/livephotoskit.js" referrerpolicy="no-referrer"></script>'
-            '<script defer src="/live.js"></script>'
-        )
+        build_memory_pages(entries, stage, album, copy)
         world, count = world_page(entries, stage)
         pages = {
-            "index.html": page_html(album, "memories", '<section class="timeline" aria-label="共同记忆时间线">' + timeline + '</section>', copy=copy, scripts=memory_scripts),
             "our-list.html": page_html(album, "list", markdown_list(), copy=copy),
             "our-world.html": page_html(album, "world", world, copy=copy, scripts='<script defer src="/d3.min.js"></script><script defer src="/globe.js"></script>'),
         }
         for name, output in pages.items():
             (stage / name).write_text(output, encoding="utf-8")
-        for name in ("live.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt", "data/favicon.png"):
+        for name in ("live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt", "data/favicon.png"):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
         # Give the configured deployment group access to generated web assets only.

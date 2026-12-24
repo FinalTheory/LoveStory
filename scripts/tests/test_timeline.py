@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions, world_page
+from build_timeline import MEMORIES_PER_PAGE, build_memory_pages, load_page_copy, page_html, render_comment, render_entry, render_reactions, world_page
 from sync_timeline import interactions, materialize, projected, read_delta, refresh_pending_renditions, resolve_authors
 
 
@@ -50,7 +50,7 @@ class TimelineTest(unittest.TestCase):
         comments = interactions({r["recordName"]: r for r in (my_comment, partner_comment)}, self.authors)["asset"]["photo"]
         self.assertEqual([comment["author_style"] for comment in comments], ["self", "partner"])
         entry = {"asset_id": "photo", "date": None, "media": "photo.jpg", "comments": comments, "reactions": []}
-        with patch("build_timeline.web_media", return_value=("photo.jpg", "motion.mp4", "motion.mov")):
+        with patch("build_timeline.web_media", return_value=("photo.jpg", "motion.mp4", "motion.mov", (800, 600))):
             html = render_entry(entry, None)
         self.assertIn('class="comment comment--partner"', html)
         self.assertIn('class="comment comment--self"', html)
@@ -220,3 +220,26 @@ class TimelineTest(unittest.TestCase):
                     rendered = page_html("Example", "world", "", copy=load_page_copy())
                     expected = subtitle.replace("<", "&lt;").replace(">", "&gt;")
                     self.assertEqual(rendered, f"<p>{expected}</p>")
+
+    def test_timeline_builds_standalone_batches_and_links_to_each_memory(self):
+        entries = [
+            {"asset_id": str(index), "date": None, "media": None, "comments": [], "reactions": []}
+            for index in range(MEMORIES_PER_PAGE * 2 + 1)
+        ]
+        with TemporaryDirectory() as directory:
+            stage = Path(directory)
+            build_memory_pages(entries, stage, "Example", load_page_copy())
+            first = (stage / "index.html").read_text()
+            second = (stage / "memories-2.html").read_text()
+            last = (stage / "memories-3.html").read_text()
+            self.assertEqual(first.count('<article class="entry"'), MEMORIES_PER_PAGE)
+            self.assertEqual(second.count('<article class="entry"'), MEMORIES_PER_PAGE)
+            self.assertEqual(last.count('<article class="entry"'), 1)
+            self.assertIn('href="/memories-2.html" rel="next"', first)
+            self.assertIn('href="/" rel="prev"', second)
+            self.assertNotIn('rel="next"', last)
+            routes = json.loads((stage / "memory-pages.json").read_bytes())
+            self.assertEqual(len(routes), len(entries))
+            for memory, route in routes.items():
+                filename = route.lstrip("/") or "index.html"
+                self.assertIn(f'id="{memory}"', (stage / filename).read_text())
