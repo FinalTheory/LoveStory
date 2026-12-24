@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions, world_page
-from sync_timeline import interactions, materialize, projected, resolve_authors
+from sync_timeline import interactions, materialize, projected, refresh_pending_renditions, resolve_authors
 
 
 def participant(record_id, *, email=None, status="ACCEPTED"):
@@ -58,12 +58,10 @@ class TimelineTest(unittest.TestCase):
         self.assertNotIn("照片旁的话", html)
         self.assertRegex(html, r'<button [^>]*class="live-trigger"[^>]*>LIVE</button>')
 
-    def test_comment_survives_when_only_original_and_tiny_preview_are_available(self):
+    def test_comment_survives_when_only_tiny_preview_is_available(self):
         asset_id = "00000000-0000-4000-8000-000000000001"
         master = {"recordType": "CPLMaster", "recordName": "master", "fields": {
             "dataClassType": {"value": 1},
-            "resOriginalRes": {"value": {"downloadURL": "https://example.test/original"}},
-            "resOriginalFileSize": {"value": 3400000},
             "resJPEGThumbRes": {"value": {"downloadURL": "https://example.test/thumb"}},
             "resJPEGThumbFileSize": {"value": 60000},
         }}
@@ -87,6 +85,52 @@ class TimelineTest(unittest.TestCase):
             self.assertIn("A memory with a missing photo", render_entry(row, root))
             self.assertIn("暂缺清晰预览", render_entry(row, root))
             self.assertEqual(world_page([row], root)[1], 0)
+
+    def test_original_fallback_upgrades_and_removes_cached_original(self):
+        asset_id = "00000000-0000-4000-8000-000000000002"
+        fields = {
+            "dataClassType": {"value": 1},
+            "resOriginalRes": {"value": {"fileChecksum": "full"}},
+            "resOriginalFileSize": {"value": 10},
+            "resOriginalFileType": {"value": "public.png"},
+        }
+        master = {"recordType": "CPLMaster", "recordName": "master", "fields": fields}
+        preferred = {**master, "fields": {**fields,
+            "resJPEGMedRes": {"value": {"fileChecksum": "medium"}},
+            "resJPEGMedFileSize": {"value": 5},
+            "resJPEGMedFileType": {"value": "public.jpeg"},
+        }}
+        asset = {"recordType": "CPLAsset", "recordName": asset_id, "fields": {
+            "masterRef": {"value": {"recordName": "master"}},
+        }}
+        comment = record("CPLTextComment", "my-icloud-id", "A memory")
+        comment["fields"]["associatedAssetRef"]["value"]["recordName"] = asset_id
+        records = {x["recordName"]: x for x in (master, asset, comment)}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            images = root / "images"
+            images.mkdir()
+            sidecar = images / f"{asset_id}.json"
+            with patch.multiple("sync_timeline", IMAGES=images, TMP=root, POSTS=root / "posts.json",
+                                UNSELECTED=root / "unselected", ORIGINALS=root / "originals"), \
+                 patch("sync_timeline.download_file",
+                       side_effect=lambda m, prefix, path, size: path.write_bytes(bytes(size))) as download, \
+                 patch("sync_timeline.request_json", return_value={"records": [preferred]}) as request:
+                materialize(None, "", {}, {}, "Example", records, {"master": master}, self.authors)
+                self.assertTrue(json.loads(sidecar.read_bytes())["awaiting_preferred_rendition"])
+                self.assertTrue((images / f"{asset_id}.png").exists())
+                request.assert_not_called()
+                fresh = {}
+                self.assertEqual(refresh_pending_renditions(None, "", {}, {}, records, fresh, 1000, 1100), 1000)
+                request.assert_not_called()
+                self.assertEqual(refresh_pending_renditions(None, "", {}, {}, records, fresh, 1000, 1300), 1300)
+                materialize(None, "", {}, {}, "Example", records, fresh, self.authors)
+                row = json.loads(sidecar.read_bytes())
+                self.assertFalse(row["awaiting_preferred_rendition"])
+                self.assertEqual(row["media"], f"{asset_id}.jpg")
+                self.assertFalse((images / f"{asset_id}.png").exists())
+                self.assertFalse((root / "originals").exists())
+                self.assertEqual([call.args[1] for call in download.call_args_list], ["resOriginal", "resJPEGMed"])
 
     def test_own_comment_omits_the_display_timestamp(self):
         comment = {"author": "Example", "text": "A memory", "date": "2025-04-08T19:30:00+00:00"}

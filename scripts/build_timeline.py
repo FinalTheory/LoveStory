@@ -287,7 +287,7 @@ def build():
         }
         for name, output in pages.items():
             (stage / name).write_text(output, encoding="utf-8")
-        for name in ("live.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt"):
+        for name in ("live.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson", "data/d3-LICENSE.txt", "data/favicon.png"):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
         # Give the configured deployment group access to generated web assets only.

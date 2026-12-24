@@ -24,9 +24,10 @@ STATE = STATE_DIR / "shared-collection.json"
 POSTS = STATE_DIR / "post-interactions.json"
 UNSELECTED = STATE_DIR / "unselected-media"
 ORIGINALS = STATE_DIR / "previous-originals"
-POLICY_VERSION = 3
+POLICY_VERSION = 4
+RENDITION_RECHECK_SECONDS = 300
 EXPIRED_CURSOR = {"CHANGE_TOKEN_EXPIRED", "SYNC_TOKEN_EXPIRED", "TOKEN_EXPIRED"}
-PHOTO_RENDITIONS = ("resJPEGMed",)
+PHOTO_RENDITIONS = ("resJPEGMed", "resOriginal")
 VIDEO_RENDITIONS = ("resVidMed", "resVidSmall")
 LEGACY_STATE = IMAGES / ".shared-collection-state.json"
 FIELDS = {
@@ -229,6 +230,8 @@ def backup_originals(row, sidecar):
     if not sidecar.is_file():
         return ()
     old = json.loads(sidecar.read_bytes())
+    if old.get("awaiting_preferred_rendition"):
+        return ()
     paths = []
     for key, role in (("resOriginal", "media"), ("resOriginalVidCompl", "motion")):
         signature = old.get("media_signatures", {}).get(key)
@@ -253,6 +256,15 @@ def backup_originals(row, sidecar):
 def write_bundle(row, needed, full_master):
     sidecar = IMAGES / (row["asset_id"] + ".json")
     downloaded = 0
+    old = json.loads(sidecar.read_bytes()) if sidecar.is_file() else {}
+    old_name = old.get("media")
+    discard_old_fallback = (
+        old.get("awaiting_preferred_rendition")
+        and old.get("renditions", {}).get("media") == "resOriginal"
+        and row.get("renditions", {}).get("media") == PHOTO_RENDITIONS[0]
+        and old_name and Path(old_name).name == old_name and Path(old_name).stem == row["asset_id"]
+        and old_name not in (row["media"], row["motion"])
+    )
     with tempfile.TemporaryDirectory(dir=TMP) as temporary:
         staged = []
         for prefix, name, expected, legacy in needed:
@@ -273,6 +285,8 @@ def write_bundle(row, needed, full_master):
         data = json_bytes(row)
         updated = not sidecar.is_file() or sidecar.read_bytes() != data
         save(sidecar, data)
+        if discard_old_fallback:
+            (IMAGES / old_name).unlink(missing_ok=True)
     return downloaded, updated
 
 
@@ -344,6 +358,7 @@ def materialize(opener, base, query, zone, album, records, masters, authors):
             "source_status": "active", "media": still_or_video, "motion": companion,
             "media_signatures": signatures, "post_id": post_id,
             "renditions": {"media": primary, "motion": live},
+            "awaiting_preferred_rendition": not is_video and primary != PHOTO_RENDITIONS[0],
             "comments": [item for item in items if item["kind"] == "comment"],
             "reactions": [item for item in items if item["kind"] == "reaction"],
         }
@@ -411,6 +426,35 @@ def park_unselected(active, selected):
     return parked
 
 
+def refresh_pending_renditions(opener, base, query, zone, records, masters, last_checked, now):
+    if now - last_checked < RENDITION_RECHECK_SECONDS:
+        return last_checked
+    pending = set()
+    for path in IMAGES.glob("*.json"):
+        row = json.loads(path.read_bytes())
+        if row.get("awaiting_preferred_rendition"):
+            asset = records.get(row["asset_id"])
+            master = references(asset, "masterRef") if asset else None
+            if master and master not in masters:
+                pending.add(master)
+    names = sorted(pending)
+    for start in range(0, len(names), 25):
+        batch = names[start:start + 25]
+        try:
+            result = request_json(opener, base + "records/lookup", {
+                "zoneID": zone, "records": [{"recordName": name} for name in batch],
+            }, "preferred rendition lookup", query)
+        except RuntimeError as error:
+            print(f"Deferred preferred rendition check: {error}", flush=True)
+            return last_checked
+        for record in result["records"]:
+            if record.get("recordType") == "CPLMaster" and record["recordName"] in batch:
+                name = record["recordName"]
+                records[name] = projected(record)
+                masters[name] = record
+    return now
+
+
 def sync(album, full_rescan=False, cookie_directory=COOKIE_DIRECTORY, username=None):
     opener = open_session(cookie_directory, username)
     account = request_json(opener, "https://setup.icloud.com/setup/ws/1/validate", {}, "session validation")
@@ -430,9 +474,12 @@ def sync(album, full_rescan=False, cookie_directory=COOKIE_DIRECTORY, username=N
         print("iCloud cursor expired; rebuilding the metadata index with cached media.", flush=True)
         records, masters, token, pages, changes = read_delta(opener, base, query, zone, previous)
     print(f"{'Incremental' if previous else 'Full'} listing: {pages} page(s), {changes} changed records.", flush=True)
+    checked = refresh_pending_renditions(opener, base, query, zone, records, masters,
+                                         previous.get("renditions_checked_at", 0), int(time.time()))
     authors = resolve_authors(account, share)
     count, downloads, sidecars, parked = materialize(opener, base, query, zone, album, records, masters, authors)
-    save(STATE, json_bytes({"schema": POLICY_VERSION, "zone": zone, "token": token, "records": records}))
+    save(STATE, json_bytes({"schema": POLICY_VERSION, "zone": zone, "token": token, "records": records,
+                           "renditions_checked_at": checked}))
     print(f"Selected {count} media groups; {downloads} media downloads; {sidecars} changed sidecars; "
           f"{parked} groups moved out of the active cache.", flush=True)
 

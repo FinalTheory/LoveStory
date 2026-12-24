@@ -25,7 +25,7 @@ tmp/venv/bin/python -m pip install -r scripts/requirements.txt
 python3 -B scripts/icloudpd_story.py sync --album 'Your Shared Album'
 ```
 
-同步脚本增量读取相册记录，只有 iCloud 将文字留言或表情直接关联到某项媒体时，才下载这项媒体。照片使用 iCloud 的中等尺寸 JPEG。地球仪显示另外生成的 144px 小图。视频和实况组件优先使用中等视频版本，缺少时选择小尺寸。没有所需尺寸时保留时间线留言，照片位置显示「暂缺清晰预览」。不会下载原件。有表情而无文字也会入选。媒体的 JSON 保存时间、文件名和直接关联的互动。只关联到帖子的互动在 `state/post-interactions.json` 里按帖子保存一次。
+同步脚本增量读取相册记录，只有 iCloud 将文字留言或表情直接关联到某项媒体时，才下载这项媒体。照片优先使用 iCloud 的中等尺寸 JPEG，缺少时暂用原图并标记待替换。同步会定期检查这些照片，中等尺寸可用时自动替换。地球仪显示另外生成的 144px 小图。视频和实况组件优先使用中等视频版本，缺少时选择小尺寸。连可用的回退版本也没有时，仍发布留言，照片位置显示「暂缺清晰预览」。有表情而无文字也会入选。媒体的 JSON 保存时间、文件名和直接关联的互动。只关联到帖子的互动在 `state/post-interactions.json` 里按帖子保存一次。
 
 单相册使用 CloudKit 返回的 `CPLAsset.recordName` 作为本地主键及文件名主干。例如同一张实况照片对应 `<recordName>.heic`、`<recordName>.mov` 和 `<recordName>.json`。普通视频对应 `<recordName>.mov` 和 `<recordName>.json`。照片扩展名来自实际媒体类型。记录标识在这册中为 UUID，保持 iCloud 返回的原始拼写。历史缓存可以在核对 iCloud 文件签名与大小后清理。
 
