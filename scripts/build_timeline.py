@@ -202,7 +202,7 @@ def current_attribute(key, page):
 def page_html(album, page, content, *, copy, scripts=""):
     current = copy[page]
     title = f'{current["title"]} · {album}' if album else current["title"]
-    brand = f"{album}’s Story" if album else copy["memories"]["title"]
+    brand = f"{escape(album)}’s <em>Story</em>" if album else escape(copy["memories"]["title"])
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
         f'<span class="nav-mark" aria-hidden="true"></span><span>{escape(copy[key]["title"])}</span></a>'
@@ -210,7 +210,7 @@ def page_html(album, page, content, *, copy, scripts=""):
     )
     return format_template(ROOT / "scripts" / "site.html", {
         "title": escape(title), "heading": escape(current["title"]), "subtitle": escape(current["subtitle"]),
-        "brand": escape(brand),
+        "brand": brand,
         "nav": nav, "page": page, "content": content, "scripts": scripts,
     })
 
