@@ -24,14 +24,14 @@ STATE = STATE_DIR / "shared-collection.json"
 POSTS = STATE_DIR / "post-interactions.json"
 UNSELECTED = STATE_DIR / "unselected-media"
 ORIGINALS = STATE_DIR / "previous-originals"
-POLICY_VERSION = 4
+POLICY_VERSION = 5
 RENDITION_RECHECK_SECONDS = 300
 EXPIRED_CURSOR = {"CHANGE_TOKEN_EXPIRED", "SYNC_TOKEN_EXPIRED", "TOKEN_EXPIRED"}
 PHOTO_RENDITIONS = ("resJPEGMed", "resOriginal")
 VIDEO_RENDITIONS = ("resVidMed", "resVidSmall")
 LEGACY_STATE = IMAGES / ".shared-collection-state.json"
 FIELDS = {
-    "CPLAsset": ("masterRef", "assetDate", "assetBatchId"),
+    "CPLAsset": ("masterRef", "assetDate", "assetBatchId", "isDeleted", "isExpunged"),
     "CPLMaster": ("dataClassType", "originalCreationDate", "resOriginalVidComplRes") + tuple(
         prefix + suffix for prefix in PHOTO_RENDITIONS + VIDEO_RENDITIONS
         for suffix in ("Res", "FileSize", "FileType", "Width", "Height")
@@ -297,6 +297,9 @@ def materialize(opener, base, query, zone, album, records, masters, authors):
     selected = set()
     for asset in records.values():
         if asset["recordType"] != "CPLAsset":
+            continue
+        # Shared albums can retain removed assets and their comments in zone changes.
+        if field(asset, "isDeleted") == 1 or field(asset, "isExpunged") == 1:
             continue
         key = asset["recordName"]
         # This album uses UUID record names. Keep the server's exact spelling.

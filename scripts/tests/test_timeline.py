@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions, world_page
-from sync_timeline import interactions, materialize, projected, refresh_pending_renditions, resolve_authors
+from sync_timeline import interactions, materialize, projected, read_delta, refresh_pending_renditions, resolve_authors
 
 
 def participant(record_id, *, email=None, status="ACCEPTED"):
@@ -85,6 +85,47 @@ class TimelineTest(unittest.TestCase):
             self.assertIn("A memory with a missing photo", render_entry(row, root))
             self.assertIn("暂缺清晰预览", render_entry(row, root))
             self.assertEqual(world_page([row], root)[1], 0)
+
+    def test_soft_deleted_asset_is_parked_even_if_its_comment_remains(self):
+        old_id = "00000000-0000-4000-8000-000000000003"
+        new_id = "00000000-0000-4000-8000-000000000004"
+        master = {"recordType": "CPLMaster", "recordName": "master", "fields": {}}
+        previous = {"master": master}
+        for asset_id in (old_id, new_id):
+            previous[asset_id] = projected({
+                "recordType": "CPLAsset", "recordName": asset_id,
+                "fields": {"masterRef": {"value": {"recordName": "master"}}},
+            })
+            comment = record("CPLTextComment", asset_id, "A memory")
+            comment["fields"]["associatedAssetRef"]["value"]["recordName"] = asset_id
+            previous[comment["recordName"]] = comment
+
+        for flag in ("isDeleted", "isExpunged"):
+            with self.subTest(flag=flag), TemporaryDirectory() as directory:
+                root = Path(directory)
+                images = root / "images"
+                images.mkdir()
+                old_sidecar = images / f"{old_id}.json"
+                new_sidecar = images / f"{new_id}.json"
+                removed = {**previous[old_id], "deleted": False, "fields": {
+                    **previous[old_id]["fields"], flag: {"value": 1},
+                }}
+                page = {"records": [removed], "syncToken": "updated", "moreComing": False}
+                with patch.multiple("sync_timeline", IMAGES=images, TMP=root, POSTS=root / "posts.json",
+                                    UNSELECTED=root / "unselected"), \
+                     patch("sync_timeline.request_json", return_value={"zones": [page]}):
+                    materialize(None, "", {}, {}, "Example", previous, {}, self.authors)
+                    self.assertTrue(old_sidecar.exists())
+                    records, masters, _, _, _ = read_delta(
+                        None, "", {}, {}, {"records": previous, "token": "previous"},
+                    )
+                    self.assertIn(f"CPLTextComment-{old_id}", records)
+                    self.assertEqual(materialize(None, "", {}, {}, "Example", records, masters, self.authors),
+                                     (1, 0, 0, 1))
+                self.assertFalse(old_sidecar.exists())
+                self.assertTrue(new_sidecar.exists())
+                parked = json.loads((root / "unselected" / old_sidecar.name).read_bytes())
+                self.assertEqual(parked["source_status"], "removed")
 
     def test_original_fallback_upgrades_and_removes_cached_original(self):
         asset_id = "00000000-0000-4000-8000-000000000002"
