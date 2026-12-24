@@ -169,10 +169,15 @@ def publish(stage, backup):
 
 
 PAGES = (
-    ("memories", "/", "Our Memories", "那些没有散场的日常。"),
-    ("world", "/our-world.html", "Our World", "看看这些日子，把我们带去了哪里。"),
-    ("list", "/our-list.html", "Our List", "想一起做的事，慢慢来。"),
+    ("memories", "/"),
+    ("world", "/our-world.html"),
+    ("list", "/our-list.html"),
 )
+
+
+def load_page_copy():
+    path = ROOT / "scripts" / "data" / "page-copy.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def format_template(path, replacements):
@@ -184,15 +189,15 @@ def current_attribute(key, page):
     return ' aria-current="page"' if key == page else ""
 
 
-def page_html(album, page, content, scripts=""):
-    current = next(item for item in PAGES if item[0] == page)
+def page_html(album, page, content, *, copy, scripts=""):
+    current = copy[page]
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
-        f'<span class="nav-mark" aria-hidden="true"></span><span>{label}</span></a>'
-        for key, url, label, _ in PAGES
+        f'<span class="nav-mark" aria-hidden="true"></span><span>{escape(copy[key]["title"])}</span></a>'
+        for key, url in PAGES
     )
     return format_template(ROOT / "scripts" / "site.html", {
-        "title": current[2], "subtitle": current[3], "album": escape(album),
+        "title": escape(current["title"]), "subtitle": escape(current["subtitle"]), "album": escape(album),
         "nav": nav, "page": page, "content": content, "scripts": scripts,
     })
 
@@ -249,6 +254,7 @@ def world_page(entries, stage):
 
 
 def build():
+    copy = load_page_copy()
     entries = list(read_sidecars())
     albums = {entry["album"] for entry in entries}
     if len(albums) > 1:
@@ -268,9 +274,9 @@ def build():
         )
         world, count = world_page(entries, stage)
         pages = {
-            "index.html": page_html(album, "memories", '<section class="timeline" aria-label="共同记忆时间线">' + timeline + '</section>', memory_scripts),
-            "our-list.html": page_html(album, "list", markdown_list()),
-            "our-world.html": page_html(album, "world", world, '<script defer src="/d3.min.js"></script><script defer src="/globe.js"></script>'),
+            "index.html": page_html(album, "memories", '<section class="timeline" aria-label="共同记忆时间线">' + timeline + '</section>', copy=copy, scripts=memory_scripts),
+            "our-list.html": page_html(album, "list", markdown_list(), copy=copy),
+            "our-world.html": page_html(album, "world", world, copy=copy, scripts='<script defer src="/d3.min.js"></script><script defer src="/globe.js"></script>'),
         }
         for name, output in pages.items():
             (stage / name).write_text(output, encoding="utf-8")

@@ -80,3 +80,5 @@ tmp/venv/bin/python -B scripts/icloudpd_story.py sync --daemon
 每轮增量同步和可能的构建结束后，等待 30 秒再运行。输入未变化时跳过构建；同步或构建异常时保留上一版站点，记录错误并重试。
 
 systemd 部署使用 `deploy/lovestory-sync.service.in`，替换项目目录、用户组和已安装构建依赖的 Python 路径。安装后可用 `systemctl enable --now lovestory-sync.service` 启动并启用开机自启，用 `journalctl -u lovestory-sync.service` 查看结果。
+
+标题和副标题位于 `scripts/data/page-copy.json`。构建时重新读取，自动同步会在下一轮发布改动。修改 Python 构建逻辑后重启 systemd 服务。

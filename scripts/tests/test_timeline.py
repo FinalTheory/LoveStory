@@ -1,8 +1,11 @@
 """Regressions for the private timeline's CloudKit author mapping and rendering."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_timeline import page_html, render_entry, render_reactions
+from build_timeline import load_page_copy, page_html, render_entry, render_reactions
 from sync_timeline import interactions, projected, resolve_authors
 
 
@@ -74,7 +77,23 @@ class TimelineTest(unittest.TestCase):
         self.assertNotIn("partner", {x["style"] for x in unidentified_account.values()})
 
     def test_navigation_puts_world_between_memories_and_list(self):
-        html = page_html("Example", "world", "")
+        html = page_html("Example", "world", "", copy=load_page_copy())
         self.assertLess(html.index('data-nav="memories"'), html.index('data-nav="world"'))
         self.assertLess(html.index('data-nav="world"'), html.index('data-nav="list"'))
         self.assertIn('data-nav="world" aria-current="page"', html)
+
+
+    def test_build_rereads_page_copy_in_same_process(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts" / "data").mkdir(parents=True)
+            (root / "scripts" / "site.html").write_text("<p>{{subtitle}}</p>", encoding="utf-8")
+            copy_path = root / "scripts" / "data" / "page-copy.json"
+            copy = load_page_copy()
+            with patch("build_timeline.ROOT", root):
+                for subtitle in ("Previous caption", "Fresh <caption>"):
+                    copy["world"]["subtitle"] = subtitle
+                    copy_path.write_text(json.dumps(copy), encoding="utf-8")
+                    rendered = page_html("Example", "world", "", copy=load_page_copy())
+                    expected = subtitle.replace("<", "&lt;").replace(">", "&gt;")
+                    self.assertEqual(rendered, f"<p>{expected}</p>")
