@@ -47,7 +47,7 @@ tmp/venv/bin/python -B scripts/build_timeline.py
 
 Nginx 可以通过 HTTPS 提供项目生成的 `html/` 目录。受邀浏览器打开根路径的 `?token=…` 邀请链接后会取得仅限此域名的 Cookie，并跳转到无查询参数的首页。所有页面与媒体都检查同一个 Cookie。邀请和会话令牌保存在宿主机的 Nginx 私有配置中。
 
-时间线每页生成 8 条回忆。若 Nginx 使用静态文件白名单，请在相同的 Cookie 保护下放行 `/timeline.js`、`/memory-pages.json` 和 `/memories-[1-9][0-9]*\.html`。 首页标题自托管 Instrument Serif，白名单也需放行 `/instrument-serif-regular.woff2`、`/instrument-serif-italic.woff2` 和 `/instrument-serif-OFL.txt`。
+时间线每页生成 8 条回忆。若 Nginx 使用静态文件白名单，请在相同的 Cookie 保护下放行 `/timeline.js`、`/memory-pages.json` 和 `/memories-[1-9][0-9]*\.html`。 侧栏标题自托管 Instrument Serif，白名单也需放行 `/instrument-serif-regular.woff2`、`/instrument-serif-italic.woff2` 和 `/instrument-serif-OFL.txt`。
 
 宿主机将项目目录和私有 `tmp/` 设为继承 `www-data` 发布组。构建脚本只给最终发布目录和其中的静态资源授予组读取权限。相册档案、登录会话以及同步状态保持私有权限。每次运行构建命令成功后，新版本由 Nginx 直接提供。
 
