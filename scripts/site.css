@@ -104,3 +104,5 @@ a:focus-visible,button:focus-visible,canvas:focus-visible{outline:2px solid var(
 @media(prefers-reduced-motion:reduce){.sidebar nav a{transition:none}}
 
 .reaction--partner{color:var(--rose);border-color:#e5bace55;background:#a971971d}.reaction--self{color:var(--silver);border-color:#b8ccea55;background:#586e9d1b}
+
+.media-unavailable{min-height:7rem;display:grid;place-items:center;padding:1rem;color:var(--dim);font-size:.85rem;text-align:center}

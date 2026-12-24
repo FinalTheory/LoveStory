@@ -299,18 +299,19 @@ def materialize(opener, base, query, zone, album, records, masters, authors):
             raise RuntimeError(f"No catalogued media for {key}")
         is_video = field(master, "dataClassType") == 2
         primary = rendition(master, VIDEO_RENDITIONS if is_video else PHOTO_RENDITIONS)
-        if not primary:
-            print(f"Skipping media {key}: iCloud returned no reduced-size rendition.", flush=True)
-            selected.discard(key)
-            continue
-        media_type = field(master, primary + "FileType")
-        extension = FILE_TYPES.get(media_type, ".mp4" if is_video else ".jpg")
-        still_or_video = key + extension
-        live = None if is_video or not field(master, "resOriginalVidComplRes") else rendition(master, VIDEO_RENDITIONS)
-        companion = key + ".mov" if live else None
-        paths = [(primary, still_or_video)]
-        if live:
-            paths.append((live, companion))
+        live = None
+        still_or_video = companion = None
+        paths = []
+        if primary:
+            media_type = field(master, primary + "FileType")
+            extension = FILE_TYPES.get(media_type, ".mp4" if is_video else ".jpg")
+            still_or_video = key + extension
+            paths.append((primary, still_or_video))
+            if not is_video and field(master, "resOriginalVidComplRes"):
+                live = rendition(master, VIDEO_RENDITIONS)
+                if live:
+                    companion = key + ".mov"
+                    paths.append((live, companion))
         signatures = {prefix: media_signature(master, prefix) for prefix, _ in paths}
         sidecar = IMAGES / (key + ".json")
         parked_sidecar = UNSELECTED / sidecar.name

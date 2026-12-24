@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions
-from sync_timeline import interactions, projected, resolve_authors
+from build_timeline import load_page_copy, page_html, render_comment, render_entry, render_reactions, world_page
+from sync_timeline import interactions, materialize, projected, resolve_authors
 
 
 def participant(record_id, *, email=None, status="ACCEPTED"):
@@ -49,7 +49,7 @@ class TimelineTest(unittest.TestCase):
         partner_comment = record("CPLTextComment", "partner-private-id", "<她的留言>")
         comments = interactions({r["recordName"]: r for r in (my_comment, partner_comment)}, self.authors)["asset"]["photo"]
         self.assertEqual([comment["author_style"] for comment in comments], ["self", "partner"])
-        entry = {"asset_id": "photo", "date": None, "comments": comments, "reactions": []}
+        entry = {"asset_id": "photo", "date": None, "media": "photo.jpg", "comments": comments, "reactions": []}
         with patch("build_timeline.web_media", return_value=("photo.jpg", "motion.mp4", "motion.mov")):
             html = render_entry(entry, None)
         self.assertIn('class="comment comment--partner"', html)
@@ -57,6 +57,36 @@ class TimelineTest(unittest.TestCase):
         self.assertIn("&lt;她的留言&gt;", html)
         self.assertNotIn("照片旁的话", html)
         self.assertRegex(html, r'<button [^>]*class="live-trigger"[^>]*>LIVE</button>')
+
+    def test_comment_survives_when_only_original_and_tiny_preview_are_available(self):
+        asset_id = "00000000-0000-4000-8000-000000000001"
+        master = {"recordType": "CPLMaster", "recordName": "master", "fields": {
+            "dataClassType": {"value": 1},
+            "resOriginalRes": {"value": {"downloadURL": "https://example.test/original"}},
+            "resOriginalFileSize": {"value": 3400000},
+            "resJPEGThumbRes": {"value": {"downloadURL": "https://example.test/thumb"}},
+            "resJPEGThumbFileSize": {"value": 60000},
+        }}
+        asset = {"recordType": "CPLAsset", "recordName": asset_id, "fields": {
+            "masterRef": {"value": {"recordName": "master"}},
+        }}
+        comment = record("CPLTextComment", "my-icloud-id", "A memory with a missing photo")
+        comment["fields"]["associatedAssetRef"]["value"]["recordName"] = asset_id
+        records = {row["recordName"]: row for row in (master, asset, comment)}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            images = root / "images"
+            images.mkdir()
+            with patch.multiple("sync_timeline", IMAGES=images, TMP=root, POSTS=root / "posts.json"), \
+                 patch("sync_timeline.request_json") as request:
+                self.assertEqual(materialize(None, "", {}, {}, "Example", records, {}, self.authors),
+                                 (1, 0, 1, 0))
+                request.assert_not_called()
+            row = json.loads((images / (asset_id + ".json")).read_bytes())
+            self.assertIsNone(row["media"])
+            self.assertIn("A memory with a missing photo", render_entry(row, root))
+            self.assertIn("暂缺清晰预览", render_entry(row, root))
+            self.assertEqual(world_page([row], root)[1], 0)
 
     def test_own_comment_omits_the_display_timestamp(self):
         comment = {"author": "Example", "text": "A memory", "date": "2025-04-08T19:30:00+00:00"}

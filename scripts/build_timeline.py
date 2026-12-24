@@ -112,8 +112,9 @@ def render_reactions(reactions):
     return '<ul class="reactions" aria-label="媒体表情回应">' + "".join(badges) + '</ul>'
 
 
-def render_entry(entry, stage):
-    date = local_date(entry["date"])
+def render_media(entry, stage):
+    if not entry["media"]:
+        return '<div class="media-unavailable">暂缺清晰预览</div>'
     poster, mp4, mov = web_media(entry, stage)
     visual = f'<img class="still" src="{poster}" alt="来自共享相册的照片" loading="lazy">'
     if mov:
@@ -128,6 +129,12 @@ def render_entry(entry, stage):
     elif mp4:
         visual = (f'<video class="still" controls muted playsinline preload="none" poster="{poster}">'
                   f'<source src="{mp4}" type="video/mp4"></video>')
+    return visual
+
+
+def render_entry(entry, stage):
+    date = local_date(entry["date"])
+    visual = render_media(entry, stage)
     return (
         f'<article class="entry" id="memory-{escape(entry["asset_id"])}">'
         f'<time datetime="{escape(entry["date"] or "")}" class="date">'
@@ -224,7 +231,7 @@ def markdown_list():
 def world_page(entries, stage):
     markers = []
     for entry in entries:
-        if entry["kind"] != "photo":
+        if entry["kind"] != "photo" or not entry["media"]:
             continue
         point = photo_coordinates(cache_path(entry, entry["media"]))
         if point is None:
