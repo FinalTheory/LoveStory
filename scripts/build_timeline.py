@@ -329,8 +329,7 @@ def build():
             (stage / name).write_text(output, encoding="utf-8")
         for name in (
             "live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson",
-            "data/d3-LICENSE.txt", "data/favicon.png", "data/instrument-serif-regular.woff2",
-            "data/instrument-serif-italic.woff2", "data/instrument-serif-OFL.txt",
+            "data/d3-LICENSE.txt", "data/favicon.png",
         ):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
