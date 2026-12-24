@@ -199,18 +199,10 @@ def current_attribute(key, page):
     return ' aria-current="page"' if key == page else ""
 
 
-def brand_word(word):
-    letters = "".join(f"<span>{escape(letter)}</span>" for letter in word)
-    return f'<span class="brand-word">{letters}</span>'
-
-
 def page_html(album, page, content, *, copy, scripts=""):
     current = copy[page]
     title = f'{current["title"]} · {album}' if album else current["title"]
-    brand = escape(copy["memories"]["title"])
-    if album:
-        name = " ".join(brand_word(word) for word in (album + "’s").split())
-        brand = f'{name} <em>{brand_word("Story")}</em>'
+    brand = f"{album}’s Story" if album else copy["memories"]["title"]
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
         f'<span class="nav-mark" aria-hidden="true"></span><span>{escape(copy[key]["title"])}</span></a>'
@@ -218,7 +210,7 @@ def page_html(album, page, content, *, copy, scripts=""):
     )
     return format_template(ROOT / "scripts" / "site.html", {
         "title": escape(title), "heading": escape(current["title"]), "subtitle": escape(current["subtitle"]),
-        "brand": brand,
+        "brand": escape(brand),
         "nav": nav, "page": page, "content": content, "scripts": scripts,
     })
 
@@ -337,8 +329,7 @@ def build():
             (stage / name).write_text(output, encoding="utf-8")
         for name in (
             "live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson",
-            "data/d3-LICENSE.txt", "data/favicon.png", "data/instrument-serif-regular.woff2",
-            "data/instrument-serif-italic.woff2", "data/instrument-serif-OFL.txt",
+            "data/d3-LICENSE.txt", "data/favicon.png",
         ):
             source = ROOT / "scripts" / name
             shutil.copyfile(source, stage / source.name)
