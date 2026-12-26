@@ -5,12 +5,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_timeline import world_page
+from build_timeline import render_entry, world_page, perspective_gallery
 from world_selections import capture_day, matched_groups, selections
 
 
 def comment(role, text):
-    return {"author_style": role, "text": text}
+    return {"author_style": role, "author": role, "text": text, "date": None}
 
 
 def photo(key, day, point, *, comments=(), reactions=()):
@@ -27,18 +27,18 @@ class WorldSelectionsTest(unittest.TestCase):
         self.assertEqual(capture_day(entry, timezone.utc), date(2026, 12, 26))
         self.assertEqual(capture_day({**entry, "capture_offset_seconds": None}, timezone.utc), date(2026, 12, 27))
 
-    def test_choices_require_an_emoji_and_attach_only_the_selectors_own_comments(self):
+    def test_choices_require_an_emoji_and_known_author(self):
         entry = photo("a", "2026-12-26", (50.1, -122.9), comments=[
             comment("partner", "👩🏽‍🚀"), comment("partner", "My reflection"),
             comment("self", "No emoji from me"), comment("unknown", "🌲"),
         ])
-        self.assertEqual(selections(entry), {"partner": ["My reflection"]})
+        self.assertEqual(selections(entry), {"partner"})
 
     def test_clusters_do_not_cross_dates_or_chain_distant_photos(self):
         items = [
             photo("a", "2026-12-26", (0, 0), comments=[comment("partner", "🌲")]),
-            photo("b", "2026-12-26", (0, 0.006), comments=[comment("self", "❄️")]),
-            photo("c", "2026-12-26", (0, 0.012), comments=[comment("self", "🍂")]),
+            photo("b", "2026-12-26", (0, 0.044), comments=[comment("self", "❄️")]),
+            photo("c", "2026-12-26", (0, 0.046), comments=[comment("self", "🍂")]),
             photo("d", "2026-12-27", (0, 0), comments=[comment("self", "❤️")]),
         ]
         candidates = [
@@ -71,5 +71,22 @@ class WorldSelectionsTest(unittest.TestCase):
             self.assertEqual(detail.count('href="/#memory-a"'), 2)
             self.assertEqual(detail.count('href="/#memory-b"'), 1)
             self.assertNotIn('#memory-c', detail)
-            self.assertEqual(detail.count("My reflection"), 1)
+            self.assertEqual(detail.count("My reflection"), 2)
             self.assertIn("&lt;Her reflection&gt;", detail)
+
+    def test_multiple_comments_and_empty_photos_on_both_pages(self):
+        entry = photo("photo", "2026-12-26", (0, 0), comments=[
+            comment("self", "First 🌲"), comment("partner", "Second"),
+            comment("self", "Third"),
+        ], reactions=[{"emoji_encoded": "👍", "author_style": "self", "author": "self"}])
+        for empty in (False, True):
+            if empty:
+                entry["comments"] = []
+            gallery = perspective_gallery([{"entry": entry, "choices": selections(entry), "memory": "/"}])
+            with patch("build_timeline.web_media", return_value=("a.jpg", None, None, (10, 10))):
+                timeline = render_entry(entry, None)
+            for page in (gallery, timeline):
+                self.assertEqual(page.count("<blockquote>"), 0 if empty else 3)
+                if not empty:
+                    self.assertLess(page.index("First 🌲"), page.index("Second"))
+                    self.assertLess(page.index("Second"), page.index("Third"))

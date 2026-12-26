@@ -4,7 +4,7 @@ from math import asin, cos, radians, sin, sqrt
 
 import emoji
 
-MAX_DISTANCE_KM = 1.0
+MAX_DISTANCE_KM = 5.0
 PERSPECTIVES = ("partner", "self")
 
 
@@ -26,13 +26,14 @@ def selections(entry):
     chosen.update(
         item["author_style"] for item in entry["comments"] if emoji.emoji_list(item["text"])
     )
-    return {
-        role: [
-            item["text"] for item in entry["comments"]
-            if item["author_style"] == role and emoji.replace_emoji(item["text"], "").strip()
-        ]
-        for role in PERSPECTIVES if role in chosen
-    }
+    return chosen.intersection(PERSPECTIVES)
+
+
+def photo_comments(entry):
+    return [
+        item for item in entry["comments"]
+        if emoji.replace_emoji(item["text"], "").strip()
+    ]
 
 
 def distance_km(a, b):

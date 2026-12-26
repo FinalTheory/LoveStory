@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from PIL import Image, ImageOps
 from gps import photo_coordinates
-from world_selections import capture_day, matched_groups, selections
+from world_selections import capture_day, matched_groups, photo_comments, selections
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "images"
@@ -265,10 +265,10 @@ def perspective_gallery(group):
             if role not in item["choices"]:
                 continue
             src = "/" + media_stem(item["entry"]) + ".jpg"
-            comments = "".join(f"<blockquote>{escape(text)}</blockquote>" for text in item["choices"][role])
+            comments = "".join(render_comment(comment) for comment in photo_comments(item["entry"]))
             photos.append(
-                f'<figure class="perspective-photo"><img src="{src}" alt="Photo selected for this perspective" loading="lazy">'
-                f'<figcaption>{comments}<a href="{escape(item["memory"])}">View in Our Memories</a></figcaption></figure>'
+                f'<div class="perspective-photo"><img src="{src}" alt="Photo selected for this perspective" loading="lazy">'
+                f'{comments}<a href="{escape(item["memory"])}">View in Our Memories</a></div>'
             )
         columns.append(
             f'<section class="perspective"><h2>{heading}</h2>{"".join(photos)}</section>'

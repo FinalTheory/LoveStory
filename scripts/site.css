@@ -6,7 +6,7 @@ body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 80% 0%,#3d3
 .page{width:min(100% - 3rem,78rem);margin:auto;padding-bottom:5rem}
 .page-header{position:relative;display:block;padding:clamp(3.4rem,8vw,7rem) 0 clamp(2rem,4vw,3.2rem);border-bottom:1px solid var(--line)}
 h1{margin:.15em 0 0;font:400 clamp(3.4rem,8.2vw,7.8rem)/.92 var(--serif);letter-spacing:-.065em;overflow-wrap:anywhere}
-.subtitle{max-width:36rem;margin:1rem 0 0;color:var(--dim);font:400 clamp(.96rem,1.7vw,1.17rem)/1.8 var(--serif);letter-spacing:.055em}
+.subtitle{white-space:pre-line;max-width:36rem;margin:1rem 0 0;color:var(--dim);font:400 clamp(.96rem,1.7vw,1.17rem)/1.8 var(--serif);letter-spacing:.055em}
 .timeline{margin-top:clamp(1.9rem,4.4vw,4.2rem)}
 .timeline-pagination{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.75rem;color:var(--dim);font-size:.86rem}
 .timeline-pagination a{color:var(--silver);border:1px solid var(--line);border-radius:1.3rem;padding:.45rem 1rem;text-decoration:none}
@@ -117,6 +117,6 @@ a:focus-visible,button:focus-visible,canvas:focus-visible{outline:2px solid var(
 .perspective h2{margin:.5rem 0 1rem;color:var(--rose)}
 .perspective-photo{margin:0 0 2rem}
 .perspective-photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0f1420;border:1px solid var(--line);border-radius:.6rem}
-.perspective-photo figcaption{margin-top:.5rem}
+.perspective-photo img + .comment{margin-top:.8rem}
 .perspective-photo a{display:inline-block;color:var(--silver);margin-top:.4rem;font-size:.82rem;text-underline-offset:.22em}
 @media(max-width:680px){.perspectives{grid-template-columns:minmax(0,1fr)}}
