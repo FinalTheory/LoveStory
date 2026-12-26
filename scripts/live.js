@@ -1,5 +1,27 @@
 "use strict";
 
+let livePhotosKitRequest;
+
+function loadLivePhotosKit() {
+    if (window.LivePhotosKit) return Promise.resolve(window.LivePhotosKit);
+    livePhotosKitRequest ??= new Promise((resolve) => {
+        const script = document.createElement("script");
+        const deadline = setTimeout(() => finish(null), 3500);
+        function finish(kit) {
+            clearTimeout(deadline);
+            script.onload = script.onerror = null;
+            if (!kit) script.remove();
+            resolve(kit);
+        }
+        script.src = "https://cdn.apple-livephotoskit.com/lpk/1/livephotoskit.js";
+        script.referrerPolicy = "no-referrer";
+        script.onload = () => finish(window.LivePhotosKit);
+        script.onerror = () => finish(null);
+        document.head.append(script);
+    });
+    return livePhotosKitRequest;
+}
+
 function initLivePhoto(frame) {
     const button = frame.querySelector(".live-trigger");
     const overlay = frame.querySelector(".live-canvas");
@@ -27,18 +49,21 @@ function initLivePhoto(frame) {
         fallback.play().catch(() => {});
     }
 
-    button.addEventListener("click", () => {
-        if (frame.dataset.playback === "loading") return;
-        if (!window.LivePhotosKit) {
-            useFallback();
-            return;
-        }
+    button.addEventListener("click", async () => {
+        if (frame.dataset.playback === "loading" || player?.isPlaying) return;
+        frame.dataset.playback = "loading";
+        button.setAttribute("aria-busy", "true");
         try {
+            const kit = await loadLivePhotosKit();
+            if (!kit) {
+                useFallback();
+                return;
+            }
             if (!player) {
-                player = LivePhotosKit.augmentElementAsPlayer(overlay);
+                player = kit.augmentElementAsPlayer(overlay);
                 player.showsNativeControls = false;
                 player.muted = true;
-                player.playbackStyle = LivePhotosKit.PlaybackStyle.FULL;
+                player.playbackStyle = kit.PlaybackStyle.FULL;
                 player.addEventListener("canplay", () => {
                     if (frame.dataset.playback !== "loading") return;
                     overlay.hidden = false;
@@ -54,9 +79,6 @@ function initLivePhoto(frame) {
                 player.metadataVideoSrc = new URL(frame.dataset.motion, document.baseURI).href;
                 player.videoSrc = new URL(frame.dataset.video, document.baseURI).href;
             }
-            if (player.isPlaying) return;
-            frame.dataset.playback = "loading";
-            button.setAttribute("aria-busy", "true");
             overlay.hidden = false;
             if (player.canPlay) overlay.classList.remove("loading");
             timeout = setTimeout(useFallback, 7000);

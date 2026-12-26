@@ -13,7 +13,7 @@ MEDIA_TYPES = {"jpg": "image/jpeg", "mp4": "video/mp4", "mov": "video/quicktime"
 PAGE_ASSETS = {
     "our-list.html": "text/html; charset=utf-8", "our-world.html": "text/html; charset=utf-8",
     "site.css": "text/css; charset=utf-8", "globe.js": "text/javascript; charset=utf-8",
-    "d3.min.js": "text/javascript; charset=utf-8", "d3-LICENSE.txt": "text/plain; charset=utf-8",
+    "d3-geo.min.js": "text/javascript; charset=utf-8", "d3-LICENSE.txt": "text/plain; charset=utf-8",
     "land.geojson": "application/geo+json", "world-data.json": "application/json",
 }
 

@@ -273,7 +273,6 @@ def memory_page_path(number):
 
 def build_memory_pages(entries, stage, album, copy):
     memory_scripts = (
-        '<script async src="https://cdn.apple-livephotoskit.com/lpk/1/livephotoskit.js" referrerpolicy="no-referrer"></script>'
         '<script defer src="/live.js"></script>'
         '<script defer src="/timeline.js"></script>'
     )
@@ -323,12 +322,12 @@ def build():
         world, count = world_page(entries, stage)
         pages = {
             "our-list.html": page_html(album, "list", markdown_list(), copy=copy),
-            "our-world.html": page_html(album, "world", world, copy=copy, scripts='<script defer src="/d3.min.js"></script><script defer src="/globe.js"></script>'),
+            "our-world.html": page_html(album, "world", world, copy=copy, scripts='<script defer src="/d3-geo.min.js"></script><script defer src="/globe.js"></script>'),
         }
         for name, output in pages.items():
             (stage / name).write_text(output, encoding="utf-8")
         for name in (
-            "live.js", "timeline.js", "globe.js", "site.css", "data/d3.min.js", "data/land.geojson",
+            "live.js", "timeline.js", "globe.js", "site.css", "data/d3-geo.min.js", "data/land.geojson",
             "data/d3-LICENSE.txt", "data/favicon.png",
         ):
             source = ROOT / "scripts" / name

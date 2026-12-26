@@ -47,7 +47,7 @@ tmp/venv/bin/python -B scripts/build_timeline.py
 
 Nginx 可以通过 HTTPS 提供项目生成的 `html/` 目录。受邀浏览器打开根路径的 `?token=…` 邀请链接后会取得仅限此域名的 Cookie，并跳转到无查询参数的首页。所有页面与媒体都检查同一个 Cookie。邀请和会话令牌保存在宿主机的 Nginx 私有配置中。
 
-时间线每页生成 8 条回忆。若 Nginx 使用静态文件白名单，请在相同的 Cookie 保护下放行 `/timeline.js`、`/memory-pages.json` 和 `/memories-[1-9][0-9]*\.html`。
+时间线每页生成 8 条回忆。若 Nginx 使用静态文件白名单，请在相同的 Cookie 保护下放行 `/timeline.js`、`/memory-pages.json` 和 `/memories-[1-9][0-9]*\.html`。 Our World 使用 `/d3-geo.min.js`。Nginx 可对 CSS、JavaScript、JSON 和 GeoJSON 启用 gzip，图片与视频继续按原格式提供。
 
 宿主机将项目目录和私有 `tmp/` 设为继承 `www-data` 发布组。构建脚本只给最终发布目录和其中的静态资源授予组读取权限。相册档案、登录会话以及同步状态保持私有权限。每次运行构建命令成功后，新版本由 Nginx 直接提供。
 
@@ -84,3 +84,5 @@ tmp/venv/bin/python -B scripts/icloudpd_story.py sync --daemon
 systemd 部署使用 `deploy/lovestory-sync.service.in`，替换项目目录、用户组和已安装构建依赖的 Python 路径。安装后可用 `systemctl enable --now lovestory-sync.service` 启动并启用开机自启，用 `journalctl -u lovestory-sync.service` 查看结果。
 
 标题和副标题位于 `scripts/data/page-copy.json`。构建时重新读取，自动同步会在下一轮发布改动。修改 Python 构建逻辑后重启 systemd 服务。
+
+`scripts/data/d3-geo.min.js` 由 `d3-geo@3.1.1` 和它的依赖打包生成。更新时，在临时目录里用 `esbuild@0.25.12` 打包一个只导出 `geoArea`、`geoDistance`、`geoGraticule`、`geoOrthographic` 和 `geoPath` 的入口，参数为 `--bundle --minify --format=iife --global-name=d3`。

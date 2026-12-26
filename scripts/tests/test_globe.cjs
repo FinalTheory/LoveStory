@@ -2,7 +2,12 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {performance} = require("node:perf_hooks");
-const d3 = require("../data/d3.min.js");
+const {readFileSync} = require("node:fs");
+const {join} = require("node:path");
+const {runInNewContext} = require("node:vm");
+const bundle = {};
+runInNewContext(readFileSync(join(__dirname, "../data/d3-geo.min.js"), "utf8"), bundle);
+const {d3} = bundle;
 const {groupPlaces, layoutMarkers, bindGlobeGestures, MAX_MARKERS, PAGE_SIZE} = require("../globe.js");
 function projectAt(center, width, height) {
     const projection = d3.geoOrthographic().scale(Math.min(width,height)*.43)
