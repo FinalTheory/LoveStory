@@ -112,3 +112,11 @@ a:focus-visible,button:focus-visible,canvas:focus-visible{outline:2px solid var(
 .reaction--partner{color:var(--rose);border-color:#e5bace55;background:#a971971d}.reaction--self{color:var(--silver);border-color:#b8ccea55;background:#586e9d1b}
 
 .media-unavailable{min-height:7rem;display:grid;place-items:center;padding:1rem;color:var(--dim);font-size:.85rem;text-align:center}
+
+.perspectives{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(1rem,4vw,3rem);margin-top:1rem}
+.perspective h2{margin:.5rem 0 1rem;color:var(--rose)}
+.perspective-photo{margin:0 0 2rem}
+.perspective-photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0f1420;border:1px solid var(--line);border-radius:.6rem}
+.perspective-photo figcaption{margin-top:.5rem}
+.perspective-photo a{display:inline-block;color:var(--silver);margin-top:.4rem;font-size:.82rem;text-underline-offset:.22em}
+@media(max-width:680px){.perspectives{grid-template-columns:minmax(0,1fr)}}

@@ -152,7 +152,7 @@ async function showWorld() {
 
     function renderGallery() {
         gallery.replaceChildren();
-        groupSize.textContent = selection.length ? `这组地点有 ${selection.length} 张照片` : "";
+        groupSize.textContent = selection.length ? `${selection.length} shared ${selection.length === 1 ? "selection" : "selections"} here` : "";
         for (const place of selection.slice(photoPage, photoPage + PAGE_SIZE)) {
             const button = document.createElement("button");
             button.type = "button";
@@ -173,7 +173,7 @@ async function showWorld() {
             gallery.append(button);
         }
         next.hidden = selection.length <= PAGE_SIZE;
-        next.textContent = `下一组照片 · ${photoPage + 1}–${Math.min(photoPage + PAGE_SIZE, selection.length)} / ${selection.length}`;
+        next.textContent = `Next selections · ${photoPage + 1}–${Math.min(photoPage + PAGE_SIZE, selection.length)} / ${selection.length}`;
     }
 
     function openMarker(marker, showMemory = true) {
@@ -347,5 +347,5 @@ async function showWorld() {
 if (typeof module !== "undefined") module.exports = {groupPlaces, layoutMarkers, bindGlobeGestures, MAX_MARKERS, PAGE_SIZE};
 
 if (typeof document !== "undefined") showWorld().catch(() => {
-    document.querySelector("#world-summary").textContent = "地球暂时无法加载，仍可从 Our Memories 查看相册回忆。";
+    document.querySelector("#world-summary").textContent = "The globe could not load. You can still browse photos in Our Memories.";
 });

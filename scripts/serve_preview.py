@@ -39,6 +39,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         asset = ASSETS.get(parts[2])
+        if re.fullmatch(r"world-[a-f0-9]{24}\.html", parts[2]):
+            asset = (parts[2], "text/html; charset=utf-8")
         if parts[2] in PAGE_ASSETS:
             asset = (parts[2], PAGE_ASSETS[parts[2]])
         name = MEDIA.fullmatch(parts[2])

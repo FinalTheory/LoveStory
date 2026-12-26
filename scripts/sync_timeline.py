@@ -24,14 +24,14 @@ STATE = STATE_DIR / "shared-collection.json"
 POSTS = STATE_DIR / "post-interactions.json"
 UNSELECTED = STATE_DIR / "unselected-media"
 ORIGINALS = STATE_DIR / "previous-originals"
-POLICY_VERSION = 5
+POLICY_VERSION = 6
 RENDITION_RECHECK_SECONDS = 300
 EXPIRED_CURSOR = {"CHANGE_TOKEN_EXPIRED", "SYNC_TOKEN_EXPIRED", "TOKEN_EXPIRED"}
 PHOTO_RENDITIONS = ("resJPEGMed", "resOriginal")
 VIDEO_RENDITIONS = ("resVidMed", "resVidSmall")
 LEGACY_STATE = IMAGES / ".shared-collection-state.json"
 FIELDS = {
-    "CPLAsset": ("masterRef", "assetDate", "assetBatchId", "isDeleted", "isExpunged"),
+    "CPLAsset": ("masterRef", "assetDate", "assetBatchId", "timeZoneOffset", "isDeleted", "isExpunged"),
     "CPLMaster": ("dataClassType", "originalCreationDate", "resOriginalVidComplRes") + tuple(
         prefix + suffix for prefix in PHOTO_RENDITIONS + VIDEO_RENDITIONS
         for suffix in ("Res", "FileSize", "FileType", "Width", "Height")
@@ -357,6 +357,7 @@ def materialize(opener, base, query, zone, album, records, masters, authors):
         row = {
             "schema": 2, "album": album, "asset_id": key,
             "date": timestamp(field(asset, "assetDate") or field(master, "originalCreationDate")),
+            "capture_offset_seconds": field(asset, "timeZoneOffset"),
             "kind": "video" if is_video else "photo",
             "source_status": "active", "media": still_or_video, "motion": companion,
             "media_signatures": signatures, "post_id": post_id,

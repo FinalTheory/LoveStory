@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from PIL import Image, ImageOps
 from gps import photo_coordinates
+from world_selections import capture_day, matched_groups, selections
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "images"
@@ -42,11 +43,18 @@ def cache_path(entry, name):
     return IMAGES / path
 
 
+def media_version(entry):
+    return hashlib.sha256(json.dumps(entry["media_signatures"], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def media_stem(entry):
+    key = hashlib.sha256(entry["asset_id"].encode()).hexdigest()
+    return f"media-{key}-{media_version(entry)}"
+
+
 def web_media(entry, stage):
     source = cache_path(entry, entry["media"])
-    key = hashlib.sha256(entry["asset_id"].encode()).hexdigest()
-    content = hashlib.sha256(json.dumps(entry["media_signatures"], sort_keys=True).encode()).hexdigest()[:16]
-    stem = "media-" + key + "-" + content
+    stem = media_stem(entry)
     poster = stem + ".jpg"
     is_video = entry["kind"] == "video"
     mp4 = stem + ".mp4" if entry["motion"] or is_video else None
@@ -199,9 +207,11 @@ def current_attribute(key, page):
     return ' aria-current="page"' if key == page else ""
 
 
-def page_html(album, page, content, *, copy, scripts=""):
+def page_html(album, page, content, *, copy, scripts="", heading=None, subtitle=None):
     current = copy[page]
-    title = f'{current["title"]} · {album}' if album else current["title"]
+    heading = heading or current["title"]
+    subtitle = subtitle if subtitle is not None else current["subtitle"]
+    title = f'{heading} · {album}' if album else heading
     brand = f"{escape(album)}’s <em>Story</em>" if album else escape(copy["memories"]["title"])
     nav = "".join(
         f'<a href="{url}" data-nav="{key}"{current_attribute(key, page)}>'
@@ -209,7 +219,7 @@ def page_html(album, page, content, *, copy, scripts=""):
         for key, url in PAGES
     )
     return format_template(ROOT / "scripts" / "site.html", {
-        "title": escape(title), "heading": escape(current["title"]), "subtitle": escape(current["subtitle"]),
+        "title": escape(title), "heading": escape(heading), "subtitle": escape(subtitle),
         "brand": brand,
         "nav": nav, "page": page, "content": content, "scripts": scripts,
     })
@@ -234,37 +244,80 @@ def markdown_list():
     ) + '</div>'
 
 
-def world_page(entries, stage):
-    markers = []
+def world_thumbnail(entry, stage):
+    key = hashlib.sha256((entry["asset_id"] + ":world-thumbnail").encode()).hexdigest()
+    filename = f"media-{key}-{media_version(entry)}.jpg"
+    previous = SITE / filename
+    if previous.is_file():
+        os.link(previous, stage / filename)
+    else:
+        with Image.open(cache_path(entry, entry["media"])) as original:
+            image = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGB"), (144, 144), Image.Resampling.LANCZOS)
+            image.save(stage / filename, quality=79, optimize=True)
+    return "/" + filename
+
+
+def perspective_gallery(group):
+    columns = []
+    for role, heading in (("partner", "Through her eyes"), ("self", "Through my eyes")):
+        photos = []
+        for item in group:
+            if role not in item["choices"]:
+                continue
+            src = "/" + media_stem(item["entry"]) + ".jpg"
+            comments = "".join(f"<blockquote>{escape(text)}</blockquote>" for text in item["choices"][role])
+            photos.append(
+                f'<figure class="perspective-photo"><img src="{src}" alt="Photo selected for this perspective" loading="lazy">'
+                f'<figcaption>{comments}<a href="{escape(item["memory"])}">View in Our Memories</a></figcaption></figure>'
+            )
+        columns.append(
+            f'<section class="perspective"><h2>{heading}</h2>{"".join(photos)}</section>'
+        )
+    return (
+        '<a class="back-memory" href="/our-world.html">← Back to the globe</a>'
+        f'<div class="perspectives">{"".join(columns)}</div>'
+    )
+
+
+def world_page(entries, stage, *, album=None, copy=None):
+    candidates = []
     for offset, entry in enumerate(entries):
         if entry["kind"] != "photo" or not entry["media"]:
+            continue
+        choices = selections(entry)
+        day = capture_day(entry, TZ)
+        if not choices or not day:
             continue
         point = photo_coordinates(cache_path(entry, entry["media"]))
         if point is None:
             continue
-        lat, lon = (round(value, 2) for value in point)
-        date = local_date(entry["date"])
-        label = date.strftime("%Y年%m月%d日") if date else "日期未记录"
-        key = hashlib.sha256((entry["asset_id"] + ":world-thumbnail").encode()).hexdigest()
-        version = hashlib.sha256(json.dumps(entry["media_signatures"], sort_keys=True).encode()).hexdigest()[:16]
-        thumbnail = f"media-{key}-{version}.jpg"
-        old_thumbnail = SITE / thumbnail
-        if old_thumbnail.is_file():
-            os.link(old_thumbnail, stage / thumbnail)
-        else:
-            with Image.open(cache_path(entry, entry["media"])) as original:
-                image = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGB"), (144, 144), Image.Resampling.LANCZOS)
-                image.save(stage / thumbnail, quality=79, optimize=True)
+        memory = memory_page_path(offset // MEMORIES_PER_PAGE + 1) + "#memory-" + entry["asset_id"]
+        candidates.append({"entry": entry, "point": point, "day": day, "choices": choices, "memory": memory})
+
+    markers = []
+    for group in reversed(matched_groups(candidates)):
+        cover = group[0]
+        entry = cover["entry"]
+        day = cover["day"]
+        label = f'{day:%B} {day.day}, {day.year}'
+        lat, lon = (round(value, 2) for value in cover["point"])
         coordinate = f'{abs(lat):.2f}° {"N" if lat >= 0 else "S"} · {abs(lon):.2f}° {"E" if lon >= 0 else "W"}'
+        key = hashlib.sha256(f'{day}:{entry["asset_id"]}'.encode()).hexdigest()[:24]
+        filename = f"world-{key}.html"
+        (stage / filename).write_text(
+            page_html(album, "world", perspective_gallery(group), copy=copy or load_page_copy(),
+                      heading=label, subtitle=coordinate), encoding="utf-8",
+        )
         markers.append({
-            "id": entry["asset_id"], "lat": lat, "lon": lon, "label": label, "coordinate": coordinate,
-            "href": memory_page_path(offset // MEMORIES_PER_PAGE + 1) + "#memory-" + entry["asset_id"],
-            "thumbnail": "/" + thumbnail,
+            "id": key, "lat": lat, "lon": lon, "label": label, "coordinate": coordinate,
+            "href": "/" + filename, "thumbnail": world_thumbnail(entry, stage),
         })
     (stage / "world-data.json").write_text(json.dumps(markers, separators=(",", ":")), encoding="utf-8")
-    return format_template(ROOT / "scripts" / "world.html", {
-        "summary": f'{len(markers)} 张照片留下了拍摄地点。' if markers else "入选的照片暂时没有留下 GPS 坐标。",
-    }), len(markers)
+    if markers:
+        summary = f'{len(markers)} shared {"selection" if len(markers) == 1 else "selections"}.'
+    else:
+        summary = "When you both leave an emoji on photos taken near each other on the same day, your choices will appear here."
+    return format_template(ROOT / "scripts" / "world.html", {"summary": summary}), len(markers)
 
 
 def memory_page_path(number):
@@ -319,7 +372,7 @@ def build():
         stage = work / "site"
         stage.mkdir(mode=0o700)
         build_memory_pages(entries, stage, album, copy)
-        world, count = world_page(entries, stage)
+        world, count = world_page(entries, stage, album=album, copy=copy)
         pages = {
             "our-list.html": page_html(album, "list", markdown_list(), copy=copy),
             "our-world.html": page_html(album, "world", world, copy=copy, scripts='<script defer src="/d3-geo.min.js"></script><script defer src="/globe.js"></script>'),
@@ -338,7 +391,7 @@ def build():
                 asset.chmod(0o640)
             stage.chmod(0o2750)
         publish(stage, work / "previous-site")
-    print(f"Built three static pages with {len(entries)} memories and {count} GPS markers.")
+    print(f"Built three static pages with {len(entries)} memories and {count} shared selections.")
 
 
 def main():
